@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+const file='deliverables/Motorbike_Rental_Telegram.json';
+const workflow=JSON.parse(fs.readFileSync(file,'utf8'))[0];
+const node=workflow.nodes.find(n=>n.name==='Authorize and parse');
+if(!node) throw new Error('Authorize and parse node missing');
+let code=node.parameters.jsCode;
+const old='🏍️ Motorbike Rental Bot\\n\\nCheck bikes: status';
+const fresh='🏍️ Motorbike Rental Bot\\n\\nTalk naturally:\\n• Ravi took bike 3\\n• bike 3 came back and paid 400\\n• spent RM50 repairing bike 2\\n\\nI will ask for missing details and show a preview. Reply yes to save or cancel to discard.\\n\\nExact commands also work.\\n\\nCheck bikes: status';
+if(!code.includes(old) && !code.includes(fresh)) throw new Error('Expected help text missing');
+code=code.replace(old,fresh);
+node.parameters.jsCode=code;
+fs.writeFileSync(file,JSON.stringify([workflow],null,2));
+console.log('Added conversational AI examples to Telegram help.');

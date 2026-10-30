@@ -1,0 +1,123 @@
+{
+  "name": "Motorbike Rental - Tracking Events",
+  "active": false,
+  "nodes": [
+    {
+      "id": "track-webhook",
+      "name": "Tracking event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "motorbike-tracking-events",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bike-tracking",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://YOUR-PROJECT.pages.dev"
+        }
+      }
+    },
+    {
+      "id": "track-forward",
+      "name": "Validate and store tracking event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://tracking:8090/event",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.body}}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Ride-Token",
+              "value": "={{$json.headers['x-ride-token'] || ''}}"
+            }
+          ]
+        }
+      },
+      "notes": "Select an HTTP Header Auth credential: X-Tracking-Key = TRACKING_SECRET. Never put this secret in the webpage.",
+      "notesInFlow": true
+    },
+    {
+      "id": "track-response",
+      "name": "Return tracking result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json.body}}",
+        "options": {
+          "responseCode": "={{$json.statusCode}}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Tracking event": {
+      "main": [
+        [
+          {
+            "node": "Validate and store tracking event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and store tracking event": {
+      "main": [
+        [
+          {
+            "node": "Return tracking result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kuala_Lumpur",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

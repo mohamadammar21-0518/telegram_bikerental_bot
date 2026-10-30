@@ -1,0 +1,506 @@
+[
+  {
+    "updatedAt": "2026-10-20T12:01:50.688Z",
+    "createdAt": "2026-10-20T12:01:50.688Z",
+    "id": "MotorbikeTelegramSettlementV1",
+    "name": "Motorbike Rental - Telegram Month End Settlement",
+    "description": null,
+    "active": false,
+    "isArchived": false,
+    "nodes": [
+      {
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "5 0 1 * *"
+              }
+            ]
+          }
+        },
+        "id": "m1",
+        "name": "First day 00:05",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          -720,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const now = new Date();\nconst previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);\nconst month = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}`;\nreturn [{ json: { month, runAt: now.toISOString() } }];"
+        },
+        "id": "m2",
+        "name": "Select previous month",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -500,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m3",
+        "name": "Read monthly rentals",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          -280,
+          -120
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Expenses",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m4",
+        "name": "Read monthly expenses",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          -280,
+          0
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Partners",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m5",
+        "name": "Read partners",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          -60,
+          0
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Adjustments",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m5b",
+        "name": "Read adjustments",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          160,
+          0
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Settings",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m5c",
+        "name": "Read settings",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          380,
+          0
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const month = $('Select previous month').first().json.month;\nconst rentals = $('Read monthly rentals').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month));\nconst expenses = $('Read monthly expenses').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month));\nconst partners = $('Read partners').all().map(i => i.json).filter(p => p.Name);\nconst adjustments = $('Read adjustments').all().map(i => i.json).filter(r => String(r.Month || '').startsWith(month));\nconst settings = $('Read settings').all().map(i => i.json);\nconst existing = $input.all().map(i => i.json).filter(r => String(r.Month || '').startsWith(month));\n\nconst number = value => Number(String(value ?? 0).replaceAll(',', '')) || 0;\nconst percent = value => String(value ?? '').includes('%') ? number(String(value).replace('%', '')) / 100 : number(value);\nconst shares = partners.map(p => percent(p['Share %']));\nconst shareTotal = shares.reduce((sum, value) => sum + value, 0);\nif (Math.abs(shareTotal - 1) > 0.001) throw new Error(`Partner shares total ${(shareTotal * 100).toFixed(2)}%; update Partners so they total 100%.`);\nconst income = rentals.reduce((sum, row) => sum + number(row.Amount), 0);\nconst costs = expenses.reduce((sum, row) => sum + number(row.Amount), 0);\nconst servicePct = percent(settings.find(row => row.Setting === 'Service %')?.Value);\nif (servicePct < 0 || servicePct > 1) throw new Error('Service % must be between 0% and 100%.');\nconst net = income - costs;\nconst service = Math.max(0, net * servicePct);\nconst distributable = net - service;\nreturn partners.map((partner, index) => {\n  const share = shares[index];\n  const adjustment = adjustments.filter(row => row.Partner === partner.Name).reduce((sum, row) => sum + number(row.Amount), 0);\n  const base = distributable * share;\n  const final = base + adjustment;\n  return { json: {\n    Month: month,\n    'Rental Income': income,\n    Expenses: costs,\n    'Net Before Service': net,\n    'Service %': servicePct,\n    'Service Amount': service,\n    Distributable: distributable,\n    Partner: partner.Name,\n    'Share %': share,\n    'Base Share': base,\n    Adjustments: adjustment,\n    'Final Share': final,\n    'Telegram ID': String(partner['Telegram ID'] || '').trim().replace(/\\.0$/, ''),\n    reply: `${month} settlement: income ${income.toFixed(2)}, expenses ${costs.toFixed(2)}, service ${service.toFixed(2)}, your final share ${final.toFixed(2)}.`,\n  } };\n}).filter(item => !existing.some(row => row.Partner === item.json.Partner));"
+        },
+        "id": "m6",
+        "name": "Calculate settlement",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          600,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Monthly Summary",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "Month": "={{$json.Month}}",
+              "Rental Income": "={{$json[\"Rental Income\"]}}",
+              "Expenses": "={{$json.Expenses}}",
+              "Net Before Service": "={{$json[\"Net Before Service\"]}}",
+              "Service %": "={{$json[\"Service %\"]}}",
+              "Service Amount": "={{$json[\"Service Amount\"]}}",
+              "Distributable": "={{$json.Distributable}}",
+              "Partner": "={{$json.Partner}}",
+              "Share %": "={{$json[\"Share %\"]}}",
+              "Base Share": "={{$json[\"Base Share\"]}}",
+              "Adjustments": "={{$json.Adjustments}}",
+              "Final Share": "={{$json[\"Final Share\"]}}"
+            },
+            "matchingColumns": [],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "m7",
+        "name": "Write Monthly Summary",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          240,
+          120
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "resource": "message",
+          "operation": "sendMessage",
+          "chatId": "={{$('Calculate settlement').item.json['Telegram ID']}}",
+          "text": "={{$('Calculate settlement').item.json.reply}}",
+          "additionalFields": {
+            "appendAttribution": false
+          }
+        },
+        "id": "m8",
+        "name": "Message partner on Telegram",
+        "type": "n8n-nodes-base.telegram",
+        "typeVersion": 1.2,
+        "position": [
+          980,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Monthly Summary",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "m-prior",
+        "name": "Read prior summary",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          600,
+          -120
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$('Calculate settlement').item.json['Telegram ID'] !== ''}}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "m-phone",
+        "name": "Has partner Telegram ID",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1060,
+          0
+        ]
+      }
+    ],
+    "connections": {
+      "First day 00:05": {
+        "main": [
+          [
+            {
+              "node": "Select previous month",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Select previous month": {
+        "main": [
+          [
+            {
+              "node": "Read monthly rentals",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read monthly rentals": {
+        "main": [
+          [
+            {
+              "node": "Read monthly expenses",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read monthly expenses": {
+        "main": [
+          [
+            {
+              "node": "Read partners",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read partners": {
+        "main": [
+          [
+            {
+              "node": "Read adjustments",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read adjustments": {
+        "main": [
+          [
+            {
+              "node": "Read settings",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read settings": {
+        "main": [
+          [
+            {
+              "node": "Read prior summary",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read prior summary": {
+        "main": [
+          [
+            {
+              "node": "Calculate settlement",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Calculate settlement": {
+        "main": [
+          [
+            {
+              "node": "Write Monthly Summary",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Write Monthly Summary": {
+        "main": [
+          [
+            {
+              "node": "Has partner Telegram ID",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Has partner Telegram ID": {
+        "main": [
+          [
+            {
+              "node": "Message partner on Telegram",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "timezone": "Asia/Kuala_Lumpur",
+      "saveManualExecutions": true,
+      "saveExecutionProgress": true,
+      "saveDataErrorExecution": "none",
+      "saveDataSuccessExecution": "none"
+    },
+    "staticData": null,
+    "meta": {
+      "templateCredsSetupCompleted": false
+    },
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "c551398c-31cc-4a60-affe-3925bc09cf0c",
+    "activeVersionId": null,
+    "versionCounter": 4,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-10-20T12:01:50.694Z",
+        "createdAt": "2026-10-20T12:01:50.694Z",
+        "role": "workflow:owner",
+        "workflowId": "bZbXDIB39zBJVQE8",
+        "projectId": "UpaXJAyTK9Cknfzo",
+        "project": {
+          "updatedAt": "2026-06-13T19:01:54.944Z",
+          "createdAt": "2026-06-13T19:00:23.217Z",
+          "id": "UpaXJAyTK9Cknfzo",
+          "name": "Mohamed Ammar <mohamedammar6650@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "0b5d5dc2-0a63-4ec6-bd9d-14f49aef3775"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

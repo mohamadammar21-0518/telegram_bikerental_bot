@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motorbike Rental • Local Console</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172126;background:#eff3f1}
+    *{box-sizing:border-box}body{margin:0;padding:28px 16px}.wrap{max-width:720px;margin:auto}
+    h1{font-size:1.65rem;margin:0 0 6px}.sub{color:#52645c;margin:0 0 26px}
+    .card{background:white;border:1px solid #d9e2dd;border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 4px 18px #1b3c2510}
+    label{display:block;font-weight:650;margin-bottom:7px}input{width:100%;font:inherit;border:1px solid #a9b8ae;border-radius:8px;padding:12px;margin-bottom:14px}
+    button{font:inherit;font-weight:650;border:0;border-radius:8px;padding:11px 16px;background:#176c4d;color:white;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+    .chips button{background:#e8f1eb;color:#176c4d;padding:8px 11px;font-size:.9rem}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f5;border-radius:8px;padding:16px;min-height:62px;margin:0}
+    .hint{color:#5b6e62;font-size:.89rem;line-height:1.45}.error{color:#a02a2a}
+  </style>
+</head>
+<body><main class="wrap">
+  <h1>Motorbike Rental</h1>
+  <p class="sub">Local browser console • runs on this laptop</p>
+  <section class="card">
+    <label for="phone">Your partner phone number</label>
+    <input id="phone" inputmode="tel" autocomplete="tel" placeholder="Country code + number, for example 60123456789">
+    <label for="command">Command</label>
+    <input id="command" autocomplete="off" placeholder="status">
+    <button id="send">Send command</button>
+    <div class="chips"><button data-command="status">status</button><button data-command="summary">summary</button><button data-command="out 3 Ravi">out 3 Ravi</button><button data-command="in 3 400">in 3 400</button><button data-command="expense 50 repair bike 3">expense</button></div>
+  </section>
+  <section class="card"><label>Reply</label><pre id="reply">Enter your number, then try status.</pre></section>
+  <p class="hint">This is a laptop-only test interface. Commands that add or update rentals and expenses change the connected sheet. The phone field identifies a partner but is not secure login; do not expose this page to the internet.</p>
+</main>
+<script>
+const phone=document.querySelector('#phone'), command=document.querySelector('#command'), reply=document.querySelector('#reply'), send=document.querySelector('#send');
+phone.value=localStorage.getItem('motorbikePartnerPhone')||'';
+document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>{command.value=b.dataset.command;command.focus()});
+async function submit(){
+  const p=phone.value.trim(), t=command.value.trim();
+  if(!p||!t){reply.textContent='Enter your partner phone number and a command.';return}
+  localStorage.setItem('motorbikePartnerPhone',p);send.disabled=true;reply.classList.remove('error');reply.textContent='Working…';
+  try{const res=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p,text:t})});const data=await res.json();reply.textContent=data.reply||data.error||'No reply';if(!res.ok)reply.classList.add('error')}
+  catch(e){reply.textContent='Local server is unavailable: '+e.message;reply.classList.add('error')}
+  finally{send.disabled=false}
+}
+send.onclick=submit;command.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
+</script></body></html>

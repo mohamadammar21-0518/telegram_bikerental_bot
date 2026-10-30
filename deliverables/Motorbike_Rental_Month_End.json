@@ -1,0 +1,429 @@
+{
+  "name": "Motorbike Rental - Month End Settlement",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 0 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "m1",
+      "name": "First day 00:05",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);\nconst month = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}`;\nreturn [{ json: { month, runAt: now.toISOString() } }];"
+      },
+      "id": "m2",
+      "name": "Select previous month",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Rentals",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m3",
+      "name": "Read monthly rentals",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -280,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Expenses",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m4",
+      "name": "Read monthly expenses",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Partners",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m5",
+      "name": "Read partners",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Adjustments",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m5b",
+      "name": "Read adjustments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m5c",
+      "name": "Read settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        380,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const month = $('Select previous month').first().json.month;\nconst rentals = $('Read monthly rentals').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month));\nconst expenses = $('Read monthly expenses').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month));\nconst partners = $('Read partners').all().map(i => i.json).filter(p => p.Name);\nconst adjustments = $('Read adjustments').all().map(i => i.json).filter(r => String(r.Month || '').startsWith(month));\nconst settings = $('Read settings').all().map(i => i.json);\nconst existing = $input.all().map(i => i.json).filter(r => String(r.Month || '').startsWith(month));\nif (existing.length) return [];\nconst number = value => Number(String(value ?? 0).replaceAll(',', '')) || 0;\nconst percent = value => String(value ?? '').includes('%') ? number(String(value).replace('%', '')) / 100 : number(value);\nconst shares = partners.map(p => percent(p['Share %']));\nconst shareTotal = shares.reduce((sum, value) => sum + value, 0);\nif (Math.abs(shareTotal - 1) > 0.001) throw new Error(`Partner shares total ${(shareTotal * 100).toFixed(2)}%; update Partners so they total 100%.`);\nconst income = rentals.reduce((sum, row) => sum + number(row.Amount), 0);\nconst costs = expenses.reduce((sum, row) => sum + number(row.Amount), 0);\nconst servicePct = percent(settings.find(row => row.Setting === 'Service %')?.Value);\nif (servicePct < 0 || servicePct > 1) throw new Error('Service % must be between 0% and 100%.');\nconst net = income - costs;\nconst service = Math.max(0, net * servicePct);\nconst distributable = net - service;\nreturn partners.map((partner, index) => {\n  const share = shares[index];\n  const adjustment = adjustments.filter(row => row.Partner === partner.Name).reduce((sum, row) => sum + number(row.Amount), 0);\n  const base = distributable * share;\n  const final = base + adjustment;\n  return { json: {\n    Month: month,\n    'Rental Income': income,\n    Expenses: costs,\n    'Net Before Service': net,\n    'Service %': servicePct,\n    'Service Amount': service,\n    Distributable: distributable,\n    Partner: partner.Name,\n    'Share %': share,\n    'Base Share': base,\n    Adjustments: adjustment,\n    'Final Share': final,\n    Phone: String(partner.Phone || '').replace(/\\D/g, ''),\n    reply: `${month} settlement: income ${income.toFixed(2)}, expenses ${costs.toFixed(2)}, service ${service.toFixed(2)}, your final share ${final.toFixed(2)}.`,\n  } };\n});"
+      },
+      "id": "m6",
+      "name": "Calculate settlement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Monthly Summary",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Month": "={{$json.Month}}",
+            "Rental Income": "={{$json[\"Rental Income\"]}}",
+            "Expenses": "={{$json.Expenses}}",
+            "Net Before Service": "={{$json[\"Net Before Service\"]}}",
+            "Service %": "={{$json[\"Service %\"]}}",
+            "Service Amount": "={{$json[\"Service Amount\"]}}",
+            "Distributable": "={{$json.Distributable}}",
+            "Partner": "={{$json.Partner}}",
+            "Share %": "={{$json[\"Share %\"]}}",
+            "Base Share": "={{$json[\"Base Share\"]}}",
+            "Adjustments": "={{$json.Adjustments}}",
+            "Final Share": "={{$json[\"Final Share\"]}}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "m7",
+      "name": "Write Monthly Summary",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": {
+          "__rl": true,
+          "value": "SELECT_PHONE_NUMBER",
+          "mode": "list"
+        },
+        "recipientPhoneNumber": "={{$('Calculate settlement').item.json.Phone}}",
+        "textBody": "={{$('Calculate settlement').item.json.reply}}",
+        "additionalFields": {}
+      },
+      "id": "m8",
+      "name": "Message partner",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Monthly Summary",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "m-prior",
+      "name": "Read prior summary",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        600,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$('Calculate settlement').item.json.Phone !== ''}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "m-phone",
+      "name": "Has partner phone",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1060,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "First day 00:05": {
+      "main": [
+        [
+          {
+            "node": "Select previous month",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select previous month": {
+      "main": [
+        [
+          {
+            "node": "Read monthly rentals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read monthly rentals": {
+      "main": [
+        [
+          {
+            "node": "Read monthly expenses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read monthly expenses": {
+      "main": [
+        [
+          {
+            "node": "Read partners",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read partners": {
+      "main": [
+        [
+          {
+            "node": "Read adjustments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read adjustments": {
+      "main": [
+        [
+          {
+            "node": "Read settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read settings": {
+      "main": [
+        [
+          {
+            "node": "Read prior summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read prior summary": {
+      "main": [
+        [
+          {
+            "node": "Calculate settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate settlement": {
+      "main": [
+        [
+          {
+            "node": "Write Monthly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Monthly Summary": {
+      "main": [
+        [
+          {
+            "node": "Has partner phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has partner phone": {
+      "main": [
+        [
+          {
+            "node": "Message partner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kuala_Lumpur",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "22222222-2222-4222-8222-222222222222",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,24 @@
+services:
+  n8n:
+    image: n8nio/n8n:2.25.7
+    container_name: motorbike-n8n
+    restart: unless-stopped
+    ports:
+      - "5680:5678"
+    environment:
+      TZ: Asia/Kuala_Lumpur
+      GENERIC_TIMEZONE: Asia/Kuala_Lumpur
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://localhost:5680
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 336
+    volumes:
+      - motorbike_n8n_data:/home/node/.n8n
+
+volumes:
+  motorbike_n8n_data:
+    external: true
+

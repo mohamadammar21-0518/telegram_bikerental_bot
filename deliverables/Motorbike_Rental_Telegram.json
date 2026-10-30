@@ -1,0 +1,1516 @@
+[
+  {
+    "id": "MotorbikeTelegramV1",
+    "name": "Motorbike Rental - Telegram Commands",
+    "active": false,
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "motorbike-telegram-command",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "id": "01-trigger",
+        "name": "Telegram bridge request",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          -1168,
+          0
+        ],
+        "webhookId": "aeef13e2-4313-44ae-a36d-8611a649f351"
+      },
+      {
+        "parameters": {
+          "jsCode": "const v=$json.body ?? {};\nconst key=String($json.headers?.['x-motorbike-key'] ?? '');\nif (key !== '57e51bb1318ef3f313bb5054fb100869035719dd961c61d4c16afe349ee85217') return [];\nconst sender=String(v.telegramUserId ?? '').trim();\nconst text=String(v.text ?? '').trim().replace(/^\\/([a-z]+)(?:@[A-Za-z0-9_]+)?(?=\\s|$)/i,'$1');\nif (!/^\\d{1,20}$/.test(sender) || !text || text.length > 500) return [];\nconst now=new Date();\nconst local=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);\nreturn [{json:{sender,text,messageId:String(v.updateId ?? ''),receivedAt:now.toISOString(),date:local.slice(0,10),time:local.slice(11,16)}}];"
+        },
+        "id": "02-normalize",
+        "name": "Normalize message",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -944,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Partners",
+            "mode": "name"
+          },
+          "options": {
+            "returnFirstMatch": false
+          }
+        },
+        "id": "03-partners",
+        "name": "Read partners",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          -720,
+          0
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const incoming = $('Normalize message').first().json;\nconst partners = $input.all().map(i => i.json);\nconst cleanId = value => String(value ?? '').trim().replace(/\\.0$/, '');\nconst partner = partners.find(p => cleanId(p['Telegram ID']) === incoming.sender);\nif (!partner) return [{json:{...incoming,command:'help',reply:`🔒 Your Telegram ID is ${incoming.sender}. Ask Ammar to add it beside your name in the Partners sheet, then send status.`}}];\n\nconst parts = incoming.text.trim().split(/\\s+/);\nconst command = (parts.shift() || '').toLowerCase();\nconst data = { ...incoming, authorized: true, command, partner: partner.Name, partnerTelegramId: incoming.sender };\nconst fail = reply => [{ json: { ...data, command: 'help', reply } }];\nconst positiveAmount = value => {\n  const amount = Number(String(value ?? '').replaceAll(',', ''));\n  return Number.isFinite(amount) && amount > 0 ? amount : null;\n};\nconst validTime = value => /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value);\n\nif (['take', 'finish', 'trip'].includes(command)) {\n  if (parts.length !== 1 || !/^[1-9]\\d*$/.test(parts[0])) return fail('Use: ' + command + ' BIKE');\n  data.bike = parts[0];\n} else if (command === 'out') {\n  if (parts.length < 2 || !/^[1-9]\\d*$/.test(parts[0])) return fail('Use: out BIKE RENTER');\n  data.bike = parts.shift();\n  data.renter = parts.join(' ').trim();\n  if (!data.renter) return fail('Use: out BIKE RENTER');\n  data.reply = `✅ Motorbike is out\\nRenter: ${data.renter}\\nStarted: ${data.time}\\nSend: in ${data.bike} AMOUNT when it returns.`;\n} else if (command === 'in') {\n  const amount = positiveAmount(parts[1]);\n  if (parts.length !== 2 || !/^[1-9]\\d*$/.test(parts[0]) || amount === null) return fail('Use: in BIKE AMOUNT');\n  data.bike = parts[0];\n  data.amount = amount;\n} else if (command === 'rent') {\n  const match = parts.join(' ').match(/^(\\d+)\\s+(.+?)\\s+(\\d{2}:\\d{2})-(\\d{2}:\\d{2})\\s+([\\d,]+(?:\\.\\d+)?)$/);\n  if (!match) return fail('Use: rent BIKE RENTER HH:MM-HH:MM AMOUNT');\n  const amount = positiveAmount(match[5]);\n  if (!/^[1-9]\\d*$/.test(match[1]) || !validTime(match[3]) || !validTime(match[4]) || amount === null) return fail('Check the bike, time, and amount. Example: rent 3 Ravi 10:00-14:00 400');\n  [, data.bike, data.renter, data.start, data.end] = match;\n  data.amount = amount;\n  const [sh, sm] = data.start.split(':').map(Number);\n  const [eh, em] = data.end.split(':').map(Number);\n  let minutes = (eh * 60 + em) - (sh * 60 + sm);\n  if (minutes < 0) minutes += 1440;\n  data.duration = minutes / 1440;\n  data.reply = `✅ Rental saved\\nRenter: ${data.renter}\\n${data.start}–${data.end}\\nRM ${data.amount.toFixed(2)} collected by ${data.partner}`;\n} else if (command === 'expense') {\n  const amount = positiveAmount(parts[0]);\n  if (parts.length < 2 || amount === null) return fail('Use: expense AMOUNT REASON');\n  data.amount = amount;\n  parts.shift();\n  data.reason = parts.join(' ').trim();\n  const bikeMatch = data.reason.match(/\\bbike\\s*(\\d+)\\b/i);\n  data.bike = bikeMatch ? bikeMatch[1] : '';\n  data.reply = `✅ Expense saved\\nRM ${data.amount.toFixed(2)} · ${data.reason}\\nPaid by ${data.partner}`;\n}\nelse if (command === 'confirm') {\n  if (parts.length !== 1 || !/^B[A-Za-z0-9]{6,20}$/.test(parts[0])) return fail('Use: confirm BOOKING_ID');\n  data.bookingId = parts[0];\n} else if (['book','reserve'].includes(command) || /\\b(?:booked|reserved)\\s+bike\\b/i.test(incoming.text)) {\n  data.command = 'book';\n} else if (['help', 'menu'].includes(command)) {\n  data.command = 'help'; data.reply = '🏍️ Motorbike Rental Bot\\n\\nType naturally or send a voice note:\\n• Ravi took the bike\\n• the bike came back and paid 400\\n• spent RM50 repairing the bike\\n\\nI will ask for missing details and show a preview. Reply yes to save or cancel to discard.\\n\\nExact commands also work.\\n\\nCheck bikes: status\\nThis month: summary\\n\\nGive the bike: out Ravi\\nReturn and collect: in 400\\nRecord a completed rental: rent Ravi 10:00-14:00 400\\nRecord a cost: expense 50 repair\\nReserve it: book Ravi tomorrow at 10:00-14:00\\nConfirm a reservation: confirm BOOKING_ID\\n\\nYour name is detected from your Telegram ID. Money amounts are in RM. Times use Malaysia time.';\n} else if (!['status', 'summary'].includes(command)) {\n  data.command = 'help'; data.reply = 'I did not understand that. Send help to see examples.';\n}\n\nreturn [{ json: data }];"
+        },
+        "id": "04-parse",
+        "name": "Authorize and parse",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          -496,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "rules": {
+            "values": [
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "out",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "out"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "in",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "in"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "rent",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "rent"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "expense",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "expense"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "status",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "status"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "summary",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "summary"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "book",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "book"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": true,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 1
+                  },
+                  "conditions": [
+                    {
+                      "leftValue": "={{$json.command}}",
+                      "rightValue": "confirm",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "confirm"
+              }
+            ]
+          },
+          "options": {
+            "fallbackOutput": "extra"
+          }
+        },
+        "id": "05-switch",
+        "name": "Route command",
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.2,
+        "position": [
+          -256,
+          0
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "Date": "={{$json.date}}",
+              "Bike": "={{$json.bike}}",
+              "Renter": "={{$json.renter}}",
+              "Start": "={{$json.time}}",
+              "End": "",
+              "Duration": "",
+              "Amount": "",
+              "Collected by": ""
+            },
+            "matchingColumns": [],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "06-out",
+        "name": "Append OUT rental",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          48,
+          -368
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "Date": "={{$json.date}}",
+              "Bike": "={{$json.bike}}",
+              "Renter": "={{$json.renter}}",
+              "Start": "={{$json.start}}",
+              "End": "={{$json.end}}",
+              "Duration": "={{$json.duration}}",
+              "Amount": "={{$json.amount}}",
+              "Collected by": "={{$json.partner}}"
+            },
+            "matchingColumns": [],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "07-rent",
+        "name": "Append complete rental",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          48,
+          -128
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Expenses",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "Date": "={{$json.date}}",
+              "Amount": "={{$json.amount}}",
+              "Reason": "={{$json.reason}}",
+              "Bike": "={{$json.bike}}",
+              "Paid by": "={{$json.partner}}"
+            },
+            "matchingColumns": [],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "08-expense",
+        "name": "Append expense",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          48,
+          128
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "09-read-rentals",
+        "name": "Read rentals",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          48,
+          368
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const request = $('Authorize and parse').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r.Bike && String(r.Bike) === '3');\nconst forBike = rows.filter(r => String(r.Bike) === String(request.bike));\nconst open = forBike.filter(r => !r.End).sort((a, b) => Number(b.row_number || 0) - Number(a.row_number || 0))[0];\n\nif (request.command === 'out') {\n  if (open) return [{ json: { ...request, reply: `The motorbike is already out with ${open.Renter} since ${open.Start}.`, _action: 'reply' } }];\n  return [{ json: { ...request, _action: 'appendOut' } }];\n}\n\nif (request.command === 'rent') {\n  if (open) return [{ json: { ...request, reply: `The motorbike already has an open rental. Use \"in ${request.bike} AMOUNT\" first.`, _action: 'reply' } }];\n  return [{ json: { ...request, _action: 'appendRent' } }];\n}\n\nif (request.command === 'in') {\n  if (!open) return [{ json: { ...request, reply: `The motorbike has no open rental.`, _action: 'reply' } }];\n  const start = new Date(`${open.Date}T${open.Start}:00+08:00`);\n  const end = new Date();\n  let minutes = Math.max(0, Math.round((end - start) / 60000));\n  if (!Number.isFinite(minutes)) minutes = 0;\n  return [{ json: { ...request, ...open, row_number: open.row_number, End: request.time, Duration: minutes / 1440, Amount: request.amount, 'Collected by': request.partner, reply: `✅ Motorbike returned\\nDuration: ${Math.floor(minutes / 60)} hr ${minutes % 60} min\\nRM ${request.amount.toFixed(2)} collected by ${request.partner}`, _action: 'update' } }];\n}\n\nconst active = rows.filter(r => !r.End);\nconst reply = active.length\n  ? '🏍️ Motorbike is out\\n\\n' + active.map(r => `${r.Renter}\\nOut since ${r.Start}`).join('\\n') + '\\n\\nTo return it, send: in AMOUNT'\n  : '✅ The motorbike is available.\\n\\nTo record a rental, send: out RENTER';\nreturn [{ json: { ...request, reply, _action: 'reply' } }];"
+        },
+        "id": "10-rental-action",
+        "name": "Find open rental or status",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          288,
+          368
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json._action}}",
+                "rightValue": "update",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "10b-if-update",
+        "name": "Needs rental update",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          512,
+          432
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "row_number": "={{$json.row_number}}",
+              "End": "={{$json.End}}",
+              "Duration": "={{$json.Duration}}",
+              "Amount": "={{$json.Amount}}",
+              "Collected by": "={{$json['Collected by']}}"
+            },
+            "matchingColumns": [
+              "row_number"
+            ],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "11-update",
+        "name": "Update rental",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          528,
+          304
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ reply: $json.reply || ($('Booking reply').isExecuted ? $('Booking reply').first().json.reply : '') || ($('Find open rental or status').isExecuted ? $('Find open rental or status').first().json.reply : '') || $('Authorize and parse').first().json.reply || 'Done.' }) }}",
+          "options": {
+            "responseHeaders": {
+              "entries": [
+                {
+                  "name": "Content-Type",
+                  "value": "application/json"
+                }
+              ]
+            }
+          }
+        },
+        "id": "12-send",
+        "name": "Reply to Telegram bridge",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          832,
+          0
+        ],
+        "webhookId": "195a653e-d484-4edb-a1a4-b6dfd506126d"
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json._action}}",
+                "rightValue": "appendOut",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "if-out",
+        "name": "Needs OUT append",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          704,
+          368
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json._action}}",
+                "rightValue": "appendRent",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "if-rent",
+        "name": "Needs complete append",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          928,
+          448
+        ]
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "sum-rentals",
+        "name": "Read summary rentals",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          48,
+          656
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Expenses",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "sum-expenses",
+        "name": "Read summary expenses",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          272,
+          656
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Adjustments",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "sum-adjustments",
+        "name": "Read summary adjustments",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          480,
+          656
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Settings",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "sum-settings",
+        "name": "Read summary settings",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          704,
+          656
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const request = $('Authorize and parse').first().json;\nconst month = request.date.slice(0, 7);\nconst rentals = $('Read summary rentals').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month) && String(r.Bike) === '3');\nconst expenses = $('Read summary expenses').all().map(i => i.json).filter(r => String(r.Date || '').startsWith(month));\nconst partners = $('Read partners').all().map(i => i.json).filter(p => p.Name);\nconst adjustments = $('Read summary adjustments').all().map(i => i.json).filter(a => String(a.Month || '').startsWith(month));\nconst settings = $input.all().map(i => i.json);\nconst number = value => Number(String(value ?? 0).replaceAll(',', '')) || 0;\nconst percent = value => String(value ?? '').includes('%') ? number(String(value).replace('%', '')) / 100 : number(value);\nconst income = rentals.reduce((sum, row) => sum + number(row.Amount), 0);\nconst costs = expenses.reduce((sum, row) => sum + number(row.Amount), 0);\nconst servicePct = percent(settings.find(row => row.Setting === 'Service %')?.Value);\nconst net = income - costs;\nconst service = Math.max(0, net * servicePct);\nconst distributable = net - service;\nconst partnerLines = partners.map(partner => {\n  const share = percent(partner['Share %']);\n  const adjustment = adjustments.filter(row => row.Partner === partner.Name).reduce((sum, row) => sum + number(row.Amount), 0);\n  return `${partner.Name}: RM ${(distributable * share + adjustment).toFixed(2)}`;\n});\nconst openCount = rentals.filter(row => !row.End).length;\nconst reply = [\n  `📊 ${month} summary so far`,\n  `Income: RM ${income.toFixed(2)}`,\n  `Expenses: RM ${costs.toFixed(2)}`,\n  `Service (${(servicePct * 100).toFixed(1)}%): RM ${service.toFixed(2)}`,\n  `To split: RM ${distributable.toFixed(2)}`,\n  '',\n  'Partner shares (including adjustments):',\n  ...partnerLines,\n  '',\n  `Open rentals: ${openCount}`,\n  'Based on records saved so far; final settlement is at month end.',\n].join('\\n');\nreturn [{ json: { ...request, reply } }];"
+        },
+        "id": "sum-code",
+        "name": "Calculate live summary",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          928,
+          656
+        ]
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Bookings",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "ai-booking-drafts",
+        "name": "Read booking drafts",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          0,
+          1120
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "ai-booking-rentals",
+        "name": "Read booking rentals",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          224,
+          1120
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const request=$('Authorize and parse').first().json;\nconst raw=request.text.trim();\nlet match=raw.match(/^(?:book|reserve)\\s+(?:bike\\s+)?([1-9]\\d*)\\s+(?:for\\s+)?([\\p{L}][\\p{L} .'-]{1,79}?)\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2})\\s+(?:at\\s+)?([01]\\d|2[0-3]):([0-5]\\d)(?:\\s*(?:-|to)\\s*([01]\\d|2[0-3]):([0-5]\\d))?$/iu);\nif (!match) {\n  const casual=raw.match(/^([\\p{L}][\\p{L} .'-]{1,79}?)\\s+(?:booked|reserved)\\s+bike\\s+([1-9]\\d*)\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2})\\s+(?:at\\s+)?([01]\\d|2[0-3]):([0-5]\\d)(?:\\s*(?:-|to)\\s*([01]\\d|2[0-3]):([0-5]\\d))?$/iu);\n  if (casual) match=[casual[0],casual[2],casual[1],casual[3],casual[4],casual[5],casual[6],casual[7]];\n}\nif (!match) return [{json:{_action:'reply',reply:'Use: book bike 3 for Ravi tomorrow at 10:00-14:00 (or use YYYY-MM-DD).'}}];\nconst dateWord=match[3].toLowerCase();\nconst day=dateWord==='today'?request.date:dateWord==='tomorrow'?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.parse(request.date+'T00:00:00+08:00')+86400000)):dateWord;\nconst parsedStart=day+'T'+match[4]+':'+match[5];\nlet parsedEnd='';\nif (match[6]) {\n  let endDay=day;\n  const endTime=match[6]+':'+match[7];\n  if(endTime<=match[4]+':'+match[5]) endDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.parse(day+'T00:00:00+08:00')+86400000));\n  parsedEnd=endDay+'T'+endTime;\n}\nconst result={intent:'booking',bike:match[1],renter:match[2].trim(),start:parsedStart,end:parsedEnd};\nconst bike=String(result.bike??'').trim(), renter=String(result.renter??'').trim();\nconst start=String(result.start??'').trim(), end=String(result.end??'').trim();\nif (!/^[1-9]\\d*$/.test(bike)||!/^[\\p{L}][\\p{L} .'-]{1,79}$/u.test(renter)||!/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(start)||!Number.isFinite(Date.parse(start+':00+08:00'))) return [{json:{_action:'reply',reply:'Please tell me the bike number, renter, and exact booking date/time. Example: book bike 3 for Ravi tomorrow at 10:00.'}}];\nif (end && (!/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(end)||!Number.isFinite(Date.parse(end+':00+08:00'))||end<=start)) return [{json:{_action:'reply',reply:'The return time is unclear. Please resend the booking with a valid end time.'}}];\nconst existing=$('Read booking drafts').all().map(i=>({...i.json,Start:String(i.json.Start||'').replace(' ','T'),End:String(i.json.End||'').replace(' ','T')})).find(r=>r['Message ID']===request.messageId);\nif(existing) return [{json:{_action:'reply',reply:existing.Status==='Booked'?'That booking is already confirmed.':'I already saved a pending request. Reply confirm '+existing.ID+' if the details are right.'}}];\nconst historical=Date.parse(start+':00+08:00')<=Date.parse(request.receivedAt);\nconst rentals=$('Read booking rentals').all().map(i=>({...i.json,Start:String(i.json.Start||'').replace(' ','T'),End:String(i.json.End||'').replace(' ','T')})).filter(r=>r.Bike && !r.End);\nif(!historical && rentals.some(r=>String(r.Bike)===bike)) return [{json:{_action:'reply',reply:'Bike '+bike+' is currently out. Check status before booking it.'}}];\nconst bookings=$('Read booking drafts').all().map(i=>({...i.json,Start:String(i.json.Start||'').replace(' ','T'),End:String(i.json.End||'').replace(' ','T')})).filter(r=>String(r.Bike)===bike&&r.Status==='Booked');\nif(bookings.some(r=>!end || !r.End || (start<String(r.End) && end>String(r.Start)))) return [{json:{_action:'reply',reply:'Bike '+bike+' has a conflicting booking. Choose another time or bike.'}}];\nconst id='B'+request.messageId.replace(/[^A-Za-z0-9]/g,'').slice(-12);\nconst reply='Booking request: bike '+bike+' for '+renter+' on '+start.replace('T',' ')+' (Malaysia time)'+(end?' until '+end.replace('T',' '):'; return time not specified')+'. Reply confirm '+id+' to save it. This is not a checkout or payment.';\nreturn [{json:{_action:'append',ID:id,Bike:bike,Renter:renter,Start:start,End:end,Status:'Pending confirmation','Booked by':request.partner,'Telegram ID':request.sender,'Created at':request.receivedAt,'Confirmed at':'','Message ID':request.messageId,'Original message':request.text,reply}}];"
+        },
+        "id": "ai-validate",
+        "name": "Validate booking request",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          672,
+          1120
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json._action}}",
+                "rightValue": "append",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "ai-can-draft",
+        "name": "Can draft booking",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          880,
+          1120
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Bookings",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "ID": "={{$json[\"ID\"]}}",
+              "Bike": "={{$json[\"Bike\"]}}",
+              "Renter": "={{$json[\"Renter\"]}}",
+              "Start": "={{$json[\"Start\"]}}",
+              "End": "={{$json[\"End\"]}}",
+              "Status": "={{$json[\"Status\"]}}",
+              "Booked by": "={{$json[\"Booked by\"]}}",
+              "Created at": "={{$json[\"Created at\"]}}",
+              "Confirmed at": "={{$json[\"Confirmed at\"]}}",
+              "Message ID": "={{$json[\"Message ID\"]}}",
+              "Original message": "={{$json[\"Original message\"]}}",
+              "Telegram ID": "={{$json[\"Telegram ID\"]}}"
+            },
+            "matchingColumns": [],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "ai-append-draft",
+        "name": "Append booking draft",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          1104,
+          1104
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Bookings",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "ai-confirm-bookings",
+        "name": "Read booking confirmation",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          0,
+          1408
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Rentals",
+            "mode": "name"
+          },
+          "options": {}
+        },
+        "id": "ai-confirm-rentals",
+        "name": "Read confirmation rentals",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          224,
+          1408
+        ],
+        "alwaysOutputData": true,
+        "executeOnce": true,
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const request=$('Authorize and parse').first().json;\nconst rows=$('Read booking confirmation').all().map(i=>({...i.json,Start:String(i.json.Start||'').replace(' ','T'),End:String(i.json.End||'').replace(' ','T')}));\nconst booking=rows.find(r=>r.ID===request.bookingId);\nif(!booking) return [{json:{_action:'reply',reply:'Booking ID not found. Please check the ID.'}}];\nif(String(booking['Telegram ID']).trim().replace(/\\.0$/, '')!==request.sender) return [{json:{_action:'reply',reply:'Only the partner who requested this booking can confirm it.'}}];\nif(booking.Status==='Booked') return [{json:{_action:'reply',reply:'Booking '+booking.ID+' is already confirmed.'}}];\nif(booking.Status!=='Pending confirmation') return [{json:{_action:'reply',reply:'This booking cannot be confirmed.'}}];\nif(Date.now()-Date.parse(booking['Created at'])>30*60*1000) return [{json:{_action:'reply',reply:'This booking request expired. Please send it again.'}}];\nconst historical=Date.parse(String(booking.Start)+':00+08:00')<=Date.now();\nconst rentals=$('Read confirmation rentals').all().map(i=>({...i.json,Start:String(i.json.Start||'').replace(' ','T'),End:String(i.json.End||'').replace(' ','T')})).filter(r=>r.Bike&&!r.End);\nif(!historical && rentals.some(r=>String(r.Bike)===String(booking.Bike))) return [{json:{_action:'reply',reply:'Bike '+booking.Bike+' is currently out. Booking not confirmed.'}}];\nif(rows.some(r=>r.ID!==booking.ID&&r.Status==='Booked'&&String(r.Bike)===String(booking.Bike)&&(!booking.End||!r.End||(String(booking.Start)<String(r.End)&&String(booking.End)>String(r.Start))))) return [{json:{_action:'reply',reply:'That bike now has a conflicting booking. Please choose another time.'}}];\nreturn [{json:{...booking,_action:'update',Status:'Booked','Confirmed at':request.receivedAt,reply:'Booking '+booking.ID+' confirmed: bike '+booking.Bike+' for '+booking.Renter+' at '+String(booking.Start).replace('T',' ')+'. This does not check out the bike or record payment.'}}];"
+        },
+        "id": "ai-confirm-validate",
+        "name": "Validate booking confirmation",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          448,
+          1408
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "leftValue": "={{$json._action}}",
+                "rightValue": "update",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "ai-can-confirm",
+        "name": "Can confirm booking",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          672,
+          1408
+        ]
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "documentId": {
+            "__rl": true,
+            "value": "1gREsWb-UlZZkBHExntlbiuIvvKBjMsEj2zKzfjW0KkM",
+            "mode": "id"
+          },
+          "sheetName": {
+            "__rl": true,
+            "value": "Bookings",
+            "mode": "name"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "row_number": "={{$json.row_number}}",
+              "Status": "={{$json.Status}}",
+              "Confirmed at": "={{$json[\"Confirmed at\"]}}"
+            },
+            "matchingColumns": [
+              "row_number"
+            ],
+            "schema": []
+          },
+          "options": {}
+        },
+        "id": "ai-update-booking",
+        "name": "Update confirmed booking",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          880,
+          1392
+        ],
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "HOEkzKRi2jwNiJeR",
+            "name": "Google Sheets account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const current=$json.reply;\nconst confirmed=$('Validate booking confirmation').isExecuted?$('Validate booking confirmation').first().json.reply:'';\nconst draft=$('Validate booking request').isExecuted?$('Validate booking request').first().json.reply:'';\nreturn [{json:{reply:current||confirmed||draft||'Please try again.'}}];"
+        },
+        "id": "ai-booking-reply",
+        "name": "Booking reply",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1280,
+          1264
+        ]
+      }
+    ],
+    "connections": {
+      "Telegram bridge request": {
+        "main": [
+          [
+            {
+              "node": "Normalize message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Normalize message": {
+        "main": [
+          [
+            {
+              "node": "Read partners",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read partners": {
+        "main": [
+          [
+            {
+              "node": "Authorize and parse",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Authorize and parse": {
+        "main": [
+          [
+            {
+              "node": "Route command",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route command": {
+        "main": [
+          [
+            {
+              "node": "Read rentals",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read rentals",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read rentals",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Append expense",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read rentals",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read summary rentals",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read booking drafts",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Read booking confirmation",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read rentals": {
+        "main": [
+          [
+            {
+              "node": "Find open rental or status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Find open rental or status": {
+        "main": [
+          [
+            {
+              "node": "Needs rental update",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs rental update": {
+        "main": [
+          [
+            {
+              "node": "Update rental",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Needs OUT append",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs OUT append": {
+        "main": [
+          [
+            {
+              "node": "Append OUT rental",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Needs complete append",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs complete append": {
+        "main": [
+          [
+            {
+              "node": "Append complete rental",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Append OUT rental": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Append complete rental": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Update rental": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Append expense": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read summary rentals": {
+        "main": [
+          [
+            {
+              "node": "Read summary expenses",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read summary expenses": {
+        "main": [
+          [
+            {
+              "node": "Read summary adjustments",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read summary adjustments": {
+        "main": [
+          [
+            {
+              "node": "Read summary settings",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read summary settings": {
+        "main": [
+          [
+            {
+              "node": "Calculate live summary",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Calculate live summary": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read booking drafts": {
+        "main": [
+          [
+            {
+              "node": "Read booking rentals",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read booking rentals": {
+        "main": [
+          [
+            {
+              "node": "Validate booking request",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Validate booking request": {
+        "main": [
+          [
+            {
+              "node": "Can draft booking",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Can draft booking": {
+        "main": [
+          [
+            {
+              "node": "Append booking draft",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Booking reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Append booking draft": {
+        "main": [
+          [
+            {
+              "node": "Booking reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read booking confirmation": {
+        "main": [
+          [
+            {
+              "node": "Read confirmation rentals",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read confirmation rentals": {
+        "main": [
+          [
+            {
+              "node": "Validate booking confirmation",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Validate booking confirmation": {
+        "main": [
+          [
+            {
+              "node": "Can confirm booking",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Can confirm booking": {
+        "main": [
+          [
+            {
+              "node": "Update confirmed booking",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Booking reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Update confirmed booking": {
+        "main": [
+          [
+            {
+              "node": "Booking reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Booking reply": {
+        "main": [
+          [
+            {
+              "node": "Reply to Telegram bridge",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "timezone": "Asia/Kuala_Lumpur",
+      "saveManualExecutions": false,
+      "saveExecutionProgress": false,
+      "saveDataErrorExecution": "none",
+      "saveDataSuccessExecution": "none",
+      "binaryMode": "separate"
+    }
+  }
+]

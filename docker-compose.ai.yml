@@ -1,0 +1,10 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - motorbike_ollama_data:/root/.ollama
+    # Internal Docker network only: do not publish the unauthenticated API.
+
+volumes:
+  motorbike_ollama_data:

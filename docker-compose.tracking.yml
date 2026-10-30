@@ -1,0 +1,15 @@
+# Use together with docker-compose.yml. The helper has no published host port.
+services:
+  n8n:
+    environment:
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: "1"
+  tracking:
+    build: ./tracking
+    restart: unless-stopped
+    environment:
+      TRACKING_SECRET: ${TRACKING_SECRET:?Set a random secret of at least 32 characters}
+      TRACKING_PAGE_URL: ${TRACKING_PAGE_URL:?Set your HTTPS tracking webpage URL}
+    volumes:
+      - motorbike_tracking_data:/data
+volumes:
+  motorbike_tracking_data:
