@@ -2,6 +2,10 @@
 
 A single-bike rental system run locally with n8n, Telegram, Google Sheets, Ollama, and Faster Whisper. Partners can record checkouts, returns, expenses, bookings, and ask for status or monthly summaries by text or voice. Natural-language changes are previewed before saving.
 
+## How the workflow runs
+
+The Telegram bridge receives text or transcribes a voice note. Its [conversation handler](telegram-bridge/conversation.mjs) handles common messages with rules and uses Ollama for natural-language interpretation. For a natural-language change, the bot shows a draft that the partner can confirm, correct, or cancel. n8n connects the workflow to Google Sheets.
+
 ## Current state
 
 The Telegram and local browser workflows have been tested locally. Month-end settlement and GPS tracking are prepared but are not active. The WhatsApp workflow is an earlier prototype and is not the active channel. This repository does not include credentials, live data, or a hosted deployment.
